@@ -1080,7 +1080,7 @@ func open_codex_entry(ab: String, back: Callable) -> void:
 	portrait.show_for(a, st)
 	var t := "[b]%s[/b]\n%s\n\n" % [Col.c("%s · %s" % [a.title, a.name], Col.PLACE), Col.c("坐标 (%d,%d)　状态：%s" % [a.cell.x, a.cell.y,
 		{"seen": "已目击", "captured": "已收服", "lost": "已永失"}.get(st, "未知")], Col.SYS)]
-	t += Col.c("【油画立绘规格】", Col.WEAK) + "\n" + a.visual + "\n\n"
+	t += Col.c("【立绘】", Col.WEAK) + "\n" + a.visual + "\n\n"
 	t += Col.c("【生前】", Col.WEAK) + "\n" + a.backstory + "\n\n"
 	t += Col.c("【渴求之物】", Col.WEAK) + DB.items[a.offering].name + "\n"
 	t += Col.c("【异类协同】", Col.WEAK) + "%s：%s\n" % [a.coop_name, a.coop_desc]

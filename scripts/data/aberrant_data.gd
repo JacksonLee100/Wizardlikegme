@@ -8,7 +8,7 @@ extends Resource
 @export var cell: Vector2i = Vector2i.ZERO
 ## 油画肖像程序化笔触使用的色板（若存在 res://art/portraits/<id>.png 则优先显示图片）
 @export var palette: PackedColorArray = []
-@export_multiline var visual: String = ""      # 彩色油画视觉设定
+@export_multiline var visual: String = ""      # 图鉴【立绘】描述，与 art/portraits/<id>.png 的画面对应
 @export_multiline var backstory: String = ""
 @export_multiline var revealed: String = ""    # 逆转后显影文本
 @export var offering: String = ""              # 所需信物 item id

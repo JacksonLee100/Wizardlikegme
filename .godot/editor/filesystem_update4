@@ -1,4 +1,3 @@
-res://like_prompt.md
-res://README.md
+res://scripts/autoload/db.gd
+res://scripts/data/aberrant_data.gd
 res://scripts/ui/main.gd
-res://scripts/ui/portrait_canvas.gd
