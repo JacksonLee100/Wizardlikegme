@@ -1014,24 +1014,49 @@ func _fuse_pick_dir(owner: String, eid: String) -> void:
 	var opts: Array = []
 	for d in ["F", "I", "M"]:
 		var fd: Dictionary = DB.FUSION_DIRS[d]
-		var mat := _fuse_material(fd.essences)
 		var reason := ""
-		if mat == "":
+		if _fuse_materials(fd.essences).is_empty():
 			reason = "需要〔%s〕素材" % "/".join(fd.essences.map(func(x): return DB.ESSENCE_CN[x]))
 		elif GS.gold < int(fd.gold):
 			reason = "金币不足"
 		var cost := "素材×1" + (" + %d金" % fd.gold if int(fd.gold) > 0 else "") + (" 浸染+%d" % fd.corrupt if int(fd.corrupt) > 0 else "")
 		opts.append({"label": "%s → %s（%s）%s" % [fd.cn, DB.eq(eid + "~" + d).name, cost, (" " + reason) if reason != "" else ""],
-			"disabled": reason != "", "cb": _fuse_do.bind(owner, eid, d, mat), "hint": fd.desc})
+			"disabled": reason != "", "cb": _fuse_pick_material.bind(owner, eid, d), "hint": fd.desc})
 	opts.append({"label": "↩ 返回", "cb": _fuse_pick_weapon})
 	show_menu("融合方向：%s" % e.name, opts)
 
 
-func _fuse_material(ess: Array) -> String:
+## 可用于该方向的全部素材；仍被异类渴求的信物排在最后
+func _fuse_materials(ess: Array) -> Array:
+	var plain: Array = []
+	var wanted: Array = []
 	for m in GS.materials():
 		if DB.items[m].essence in ess:
-			return m
+			if _wanted_by(m) == "":
+				plain.append(m)
+			else:
+				wanted.append(m)
+	return plain + wanted
+
+
+## 该物品是否为尚未收服（且未永失）的异类所渴求：返回她的名字，否则 ""
+func _wanted_by(item_id: String) -> String:
+	for ab in DB.aberrants.keys():
+		if DB.aberrants[ab].offering == item_id and not GS.captured.has(ab) and not GS.lost.has(ab):
+			return DB.aberrants[ab].name
 	return ""
+
+
+func _fuse_pick_material(owner: String, eid: String, d: String) -> void:
+	var opts: Array = []
+	for m in _fuse_materials(DB.FUSION_DIRS[d].essences):
+		var it: ItemData = DB.items[m]
+		var who := _wanted_by(m)
+		opts.append({"label": "%s〔%s〕×%d%s" % [it.name, DB.ESSENCE_CN[it.essence], GS.count(m), "（%s的信物）" % who if who != "" else ""],
+			"cb": _fuse_do.bind(owner, eid, d, m),
+			"hint": "收服%s需要它，用掉后要重新收集" % who if who != "" else it.description})
+	opts.append({"label": "↩ 返回", "cb": _fuse_pick_dir.bind(owner, eid)})
+	show_menu("融合·%s：选择消耗的素材" % DB.FUSION_DIRS[d].cn, opts)
 
 
 func _fuse_do(owner: String, eid: String, d: String, mat: String) -> void:
@@ -1480,8 +1505,7 @@ func show_ending(id: String) -> void:
 	write("信物：" + ("、".join(found) if not found.is_empty() else "无"))
 	if GS.awakened():
 		write("浸染 %d ｜ 收服异类 %d/4 ｜ 永失 %d" % [GS.corruption, GS.captured_count(), GS.lost.size()])
-	if not GS.endings_seen.has(id):
-		GS.endings_seen[id] = true
+	GS.record_ending(id)
 	var menu: Array = []
 	if not GS.awakened():
 		write("\n" + Col.c("……但有一样东西跟着你出来了。\n看守者的残骸里，你捡到过一只没有眼睑的眼——【浸染之瞳 · 残缺神谕之眼】。它在你的口袋里，一直看着你。", Col.DARK))
@@ -1523,6 +1547,9 @@ var _smoke_stats := {}
 
 func _run_smoke() -> void:
 	print("[smoke] start")
+	GS.endings_path = "user://smoke_endings.json"   # 不污染玩家的结局记录
+	DirAccess.remove_absolute(GS.endings_path)
+	GS.load_endings()
 	var total_presses := 0
 	for run_i in 24:
 		GS.new_game()
@@ -1706,6 +1733,17 @@ func _smoke_loop2() -> void:
 			continue
 		b.pressed.emit()
 	print("[smoke-l2] stitch fuzz main=%s bag=%s corr=%d items=%d" % [GS.hero().equip["main"], GS.bag, GS.corruption, GS.inventory.size()])
+	# 2b. 融合素材手选：齿轮标为信物且排在最后，只消耗所选素材
+	_smoke_loop2_setup()
+	var fm := _fuse_materials(DB.FUSION_DIRS["F"].essences)
+	var gear_n := GS.count("gear")
+	open_stitch(Callable(self, "resume_explore"))
+	_fuse_pick_dir("hero", GS.hero().equip["main"])
+	current_buttons[0].pressed.emit()
+	var labels: Array = current_buttons.map(func(x): return x.text)
+	current_buttons[0].pressed.emit()
+	print("[smoke-l2] fuse pick ok=%s used=%s menu=%s" % [fm.back() == "gear" and GS.count("gear") == gear_n and GS.count(fm[0]) == 2
+		and GS.hero().equip["main"] == "scalpel~F", fm[0], labels])
 	# 3. 拼合品全部在战斗中使用一遍
 	_smoke_loop2_setup()
 	for id in DB.items.keys():
@@ -1754,6 +1792,15 @@ func _smoke_loop2() -> void:
 	_close_codex(Callable(self, "resume_explore"))
 	# 6. 存读档（二周目字段）
 	print("[smoke-l2] save=%s load=%s loop=%d corr=%d cap=%s" % [GS.save_game(), GS.load_game(), GS.loop, GS.corruption, GS.captured.keys()])
+	# 6b. 结局记录独立于存档：存档后新达成的结局，读旧档、重启后仍在
+	GS.endings_seen = {}
+	GS.record_ending("normal")
+	GS.save_game()
+	GS.record_ending("crown")
+	GS.load_game()
+	var after_load := GS.endings_seen.keys()
+	GS.load_endings()
+	print("[smoke-l2] endings persist ok=%s" % [after_load == ["normal", "crown"] and GS.endings_seen.keys() == after_load])
 	# 7. 一周目结局 -> 时间逆转按钮
 	GS.new_game()
 	show_ending("normal")

@@ -2,6 +2,8 @@ extends Node
 ## 全局游戏状态（V3）：队伍、背包、位置、剧情旗标、周目/时间逆转、浸染、异类收服、存档
 
 const SAVE_PATH := "user://sunken_chapel_save_v3.json"
+## 已达成结局单独存放：与存档位无关，读旧档、重新开始都不会丢
+var endings_path := "user://sunken_chapel_endings.json"
 const XP_TABLE := [0, 30, 75, 135, 210, 300, 410, 540, 700, 880]
 const START_POS := Vector2i(1, 6)
 
@@ -31,6 +33,10 @@ var captured: Dictionary = {}        # 已收服的异化女性 id
 var lost: Dictionary = {}            # 永远失去的异化女性 id
 var codex: Dictionary = {}           # 图鉴中已见过的异化女性
 var endings_seen: Dictionary = {}
+
+
+func _ready() -> void:
+	load_endings()
 
 
 func new_game() -> void:
@@ -304,6 +310,29 @@ func is_explored(p: Vector2i) -> bool:
 	return explored.has("%d,%d" % [p.x, p.y])
 
 
+# ---------------------------------------------------------------- 结局记录
+func record_ending(id: String) -> void:
+	if endings_seen.has(id):
+		return
+	endings_seen[id] = true
+	var f := FileAccess.open(endings_path, FileAccess.WRITE)
+	if f == null:
+		push_warning("无法写入结局记录：%s" % endings_path)
+		return
+	f.store_string(JSON.stringify(endings_seen.keys()))
+	f.close()
+
+
+func load_endings() -> void:
+	endings_seen = {}
+	if not FileAccess.file_exists(endings_path):
+		return
+	var data = JSON.parse_string(FileAccess.get_file_as_string(endings_path))
+	if data is Array:
+		for k in data:
+			endings_seen[str(k)] = true
+
+
 # ---------------------------------------------------------------- 存档
 func has_save() -> bool:
 	return FileAccess.file_exists(SAVE_PATH)
@@ -318,7 +347,6 @@ func save_game() -> bool:
 		"rest_charges": rest_charges, "steps": steps, "battles_won": battles_won,
 		"bestiary": bestiary, "scroll_index": scroll_index,
 		"loop": loop, "corruption": corruption, "captured": captured, "lost": lost, "codex": codex,
-		"endings_seen": endings_seen,
 	}
 	var f := FileAccess.open(SAVE_PATH, FileAccess.WRITE)
 	if f == null:
@@ -370,7 +398,9 @@ func load_game() -> bool:
 	corruption = int(data.get("corruption", 0))
 	lost = data.get("lost", {})
 	codex = data.get("codex", {})
-	endings_seen = data.get("endings_seen", {})
+	# 兼容旧存档：其中的结局记录并入独立文件
+	for k in data.get("endings_seen", {}).keys():
+		record_ending(k)
 	steps_since_battle = 0
 	light_steps = 0
 	set_rows()
